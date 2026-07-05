@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.env
+node_modules/
+dist/
+backend/uploads/
+backend/outputs/
+*.docx
+*.pdf
+.DS_Store
