@@ -4,10 +4,11 @@ from typing import Literal
 
 from dotenv import load_dotenv
 from google import genai
+from google.genai.errors import APIError
 from pydantic import BaseModel, Field
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
-GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')
+GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-3.1-flash-lite-preview')
 
 
 class Requirements(BaseModel):
@@ -29,6 +30,29 @@ class Assessment(BaseModel):
 
 class Draft(BaseModel):
     optimized_text: str = Field(min_length=1)
+
+
+class ResumeEntry(BaseModel):
+    title: str
+    subtitle: str
+    dates: str
+    location: str
+    paragraphs: list[str]
+    bullets: list[str]
+    technologies: str
+
+
+class ResumeSection(BaseModel):
+    heading: str
+    paragraphs: list[str]
+    entries: list[ResumeEntry]
+
+
+class ResumeLayout(BaseModel):
+    name: str
+    headline: str
+    contact_lines: list[str]
+    sections: list[ResumeSection]
 
 
 class Letter(BaseModel):
@@ -129,8 +153,42 @@ def run_application(cv_text, job_description='', api_key='', analysis_only=False
             'facts. Do not invent company details or candidate motivations. If addressee is unknown '
             'use a neutral greeting. Do not claim missing qualifications.',
             original_cv=cv_text, optimized_cv=best_text, job_description=job_description).cover_letter
-        return {'optimized_text': best_text, 'cover_letter': letter,
+        # Formatting is separate from content editing; discard a lossy extraction.
+        layout = None
+        try:
+            extracted = _generate(client, ResumeLayout,
+                'Structure the supplied final CV for typesetting. Copy ALL content verbatim, '
+                'including every contact detail and bullet. Never rewrite or add words. '
+                'Use empty strings/lists for unavailable fields. Split jobs into entries with '
+                'employer title, job subtitle, dates, location, bullets and technologies. '
+                'Preserve section headings and all other text in paragraphs.',
+                final_cv=best_text).model_dump()
+            if layout_preserves_content(extracted, best_text):
+                layout = extracted
+        except (APIError, ValueError, TypeError):
+            pass
+        return {'optimized_text': best_text, 'cover_letter': letter, 'resume_layout': layout,
                 'feedback': best_match['feedback'] if best_match else '已完成通用简历优化。填写职位描述可评估匹配度。',
                 'before_match': before, 'after_match': best_match, 'target_score': 98,
                 'target_met': best_match is not None and best_match['score'] >= 98,
                 'attempts': attempts}
+
+
+def layout_preserves_content(layout, text):
+    """Require all source words, and reject new text in any layout field."""
+    import re
+    from collections import Counter
+
+    def leaves(value):
+        if isinstance(value, str):
+            return [value]
+        if isinstance(value, list):
+            return [item for child in value for item in leaves(child)]
+        return [item for child in value.values() for item in leaves(child)]
+
+    normalize = lambda value: ' '.join(value.split()).casefold()
+    parts = leaves(layout)
+    if any(normalize(part) not in normalize(text) for part in parts if part):
+        return False
+    tokens = lambda value: Counter(word for word in re.findall(r"[\w@.+%-]+", value.casefold()) if any(char.isalnum() for char in word))
+    return tokens(' '.join(parts)) == tokens(text)
