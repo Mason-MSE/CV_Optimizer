@@ -2,7 +2,7 @@
   <div class="app">
     <header class="header">
       <h1>CV Optimizer</h1>
-      <p>Upload your CV to get AI-powered feedback and an optimized version</p>
+      <p>职位匹配 · 简历优化 · Cover Letter · Overleaf 导出</p>
     </header>
     <main class="main">
       <router-view />

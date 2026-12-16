@@ -1,363 +1,129 @@
 <template>
   <div class="home">
-    <div class="upload-card" v-if="!loading && !result">
-      <div class="upload-zone" @drop.prevent="handleDrop" @dragover.prevent
-        :class="{ 'drag-over': dragging }" @dragenter="dragging = true" @dragleave="dragging = false">
-        <input type="file" ref="fileInput" accept=".txt,.docx,.pdf" @change="handleFileSelect" hidden />
-        <div class="upload-icon">
-          <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="1.5">
-            <path d="M12 16V4m0 0L8 8m4-4l4 4" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </div>
-        <p class="upload-text" v-if="!selectedFile">Drag & drop your CV here, or <a href="#" @click.prevent="$refs.fileInput.click()">browse</a></p>
-        <p class="upload-text" v-else>{{ selectedFile.name }}</p>
-        <p class="upload-hint">Supports TXT, DOCX, PDF</p>
+    <form class="card" @submit.prevent="submit('full')">
+      <h2>为目标职位准备申请材料</h2>
+      <label for="api-key">Gemini API Key</label>
+      <div class="key-row">
+        <input id="api-key" v-model="apiKey" :type="showKey ? 'text' : 'password'" autocomplete="off" spellcheck="false" placeholder="填写 API Key，或使用服务器已配置的 Key" :disabled="loading" />
+        <button type="button" class="secondary" @click="showKey = !showKey" :aria-pressed="showKey">{{ showKey ? '隐藏' : '显示' }}</button>
+        <button type="button" class="secondary" @click="apiKey = ''" :disabled="loading">清除</button>
       </div>
-      <div class="actions" v-if="selectedFile">
-        <button class="btn btn-primary" @click="analyze">Analyze CV</button>
-        <button class="btn btn-secondary" @click="optimize">Optimize CV</button>
-        <button class="btn btn-accent" @click="fullAnalysis">Full Analysis</button>
+      <p class="hint">Key 仅保留在当前页面内存中，用于本次请求，不保存到浏览器。简历和职位描述将发送给 Gemini。</p>
+      <label for="cv-file">上传简历</label>
+      <input id="cv-file" type="file" accept=".txt,.docx,.pdf" @change="selectFile" :disabled="loading" />
+      <p class="hint">支持 TXT、DOCX、可提取文字的 PDF，最大 10 MB。</p>
+      <label for="job-description">Job Description · 职位描述</label>
+      <textarea id="job-description" v-model="jobDescription" rows="8" maxlength="30000" :disabled="loading" placeholder="粘贴职位职责、必备技能和任职要求，以生成针对性简历和 Cover Letter。" />
+      <p class="hint">目标匹配度 ≥98%。按职位要求逐项评估，完全满足计 1 分、部分满足计 0.5 分。结果是 AI 估算，不代表招聘系统评分；不会添加原简历中不存在的经历。</p>
+      <div class="actions">
+        <button :disabled="loading || !selectedFile" type="submit">生成简历 + Cover Letter</button>
+        <button :disabled="loading || !selectedFile" type="button" class="secondary" @click="submit('analyze')">仅分析匹配度</button>
       </div>
-      <div class="error" v-if="error">{{ error }}</div>
-    </div>
+      <p v-if="loading" role="status" class="notice">正在分析并生成材料，最多进行两轮优化，可能需要几分钟…</p>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+    </form>
 
-    <div class="loading" v-if="loading">
-      <div class="spinner"></div>
-      <p>{{ loadingText }}</p>
-    </div>
-
-    <div class="result" v-if="result">
-      <div class="result-header">
-        <h2>{{ resultTitle }}</h2>
-        <button class="btn btn-outline" @click="reset">Upload Another CV</button>
+    <section v-if="result" class="card" aria-live="polite">
+      <h2>评估结果</h2>
+      <div v-if="result.before_match" class="scores">
+        <div><span>原简历匹配度</span><strong>{{ result.before_match.score }}%</strong></div>
+        <div v-if="result.after_match"><span>优化后匹配度</span><strong>{{ result.after_match.score }}%</strong></div>
+        <div v-if="result.after_match"><span>目标 98%</span><strong class="status">{{ result.target_met ? '已达到评估目标' : '尚未达到目标' }}</strong></div>
       </div>
-      <div class="feedback" v-if="result.feedback" v-html="renderedFeedback"></div>
-      <div class="optimized-section" v-if="result.downloadUrl || result.optimizedText">
-        <h3>Optimized CV</h3>
-        <div v-if="result.downloadUrl">
-          <a :href="result.downloadUrl" class="btn btn-primary download-btn" download>Download Optimized CV (DOCX)</a>
-        </div>
-        <div class="optimized-text" v-if="result.optimizedText" v-html="renderedOptimized"></div>
-      </div>
-    </div>
+      <p v-if="result.after_match && !result.target_met" class="notice">已完成 {{ result.attempts }} 轮优化。以下未满足要求需要真实经历或技能支持，不能仅靠改写达到 98%。</p>
+      <p class="document">{{ result.feedback }}</p>
+      <details v-if="assessment" open>
+        <summary>逐项要求、证据与缺口</summary>
+        <article v-for="item in assessment.evidence" :key="item.requirement_index" class="requirement">
+          <strong>{{ statusLabels[item.status] }} · {{ item.requirement }}</strong>
+          <p v-if="item.original_evidence">原始证据：{{ item.original_evidence }}</p>
+          <p v-if="item.resume_evidence">当前简历：{{ item.resume_evidence }}</p>
+          <p v-if="item.gap">缺口 / 建议：{{ item.gap }}</p>
+        </article>
+      </details>
+      <template v-if="result.optimized_text">
+        <h3>优化后的简历</h3>
+        <div class="actions"><a :href="result.downloads.cv_docx" download>下载 Word</a><a :href="result.downloads.cv_tex" download>下载 LaTeX</a></div>
+        <pre class="document">{{ result.optimized_text }}</pre>
+        <h3>Cover Letter · 求职信</h3>
+        <div class="actions"><a :href="result.downloads.cover_letter_docx" download>下载 Word</a><a :href="result.downloads.cover_letter_txt" download>下载 TXT</a><a :href="result.downloads.cover_letter_tex" download>下载 LaTeX</a></div>
+        <pre class="document">{{ result.cover_letter }}</pre>
+        <h3>Overleaf 项目</h3>
+        <p class="hint">下载 ZIP 并在 Overleaf 中选择「New Project → Upload Project」，编译器选择 XeLaTeX。main.tex 是简历，将主文档切换为 cover_letter.tex 可编译求职信。</p>
+        <div class="actions"><a :href="result.downloads.overleaf_zip" download>下载 Overleaf ZIP</a></div>
+        <details><summary>查看简历 LaTeX 代码</summary><pre class="code">{{ result.latex }}</pre></details>
+        <details><summary>查看求职信 LaTeX 代码</summary><pre class="code">{{ result.cover_letter_latex }}</pre></details>
+      </template>
+    </section>
   </div>
 </template>
 
 <script setup>
 import { ref, computed } from 'vue'
 import axios from 'axios'
-import { marked } from 'marked'
 
-const fileInput = ref(null)
 const selectedFile = ref(null)
-const dragging = ref(false)
+const apiKey = ref('')
+const showKey = ref(false)
+const jobDescription = ref('')
 const loading = ref(false)
-const loadingText = ref('')
-const result = ref(null)
-const resultTitle = ref('')
 const error = ref('')
+const result = ref(null)
+const assessment = computed(() => result.value?.after_match || result.value?.before_match)
+const statusLabels = { met: '满足', partial: '部分满足', missing: '未满足' }
 
-const renderedFeedback = computed(() => {
-  return result.value?.feedback ? marked(result.value.feedback) : ''
-})
-
-const renderedOptimized = computed(() => {
-  return result.value?.optimizedText ? marked(result.value.optimizedText.replace(/\n/g, '  \n')) : ''
-})
-
-function handleDrop(e) {
-  dragging.value = false
-  const file = e.dataTransfer.files[0]
-  if (file) validateAndSet(file)
-}
-
-function handleFileSelect(e) {
-  const file = e.target.files[0]
-  if (file) validateAndSet(file)
-}
-
-function validateAndSet(file) {
+function selectFile(event) {
+  selectedFile.value = null
+  result.value = null
   error.value = ''
-  const ext = '.' + file.name.split('.').pop().toLowerCase()
-  if (!['.txt', '.docx', '.pdf'].includes(ext)) {
-    error.value = 'Invalid file type. Please upload a TXT, DOCX, or PDF file.'
+  const file = event.target.files?.[0]
+  if (!file) return
+  if (!/\.(txt|docx|pdf)$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
+    error.value = '请上传不超过 10 MB 的 TXT、DOCX 或 PDF。'
+    event.target.value = ''
     return
   }
   selectedFile.value = file
 }
 
-async function analyze() {
-  await submit('/api/cv/analyze', 'Analyzing your CV...', 'Analysis Results')
-}
-
-async function optimize() {
-  await submit('/api/cv/optimize', 'Optimizing your CV...', 'Optimization Results')
-}
-
-async function fullAnalysis() {
-  await submit('/api/cv/full', 'Performing full analysis...', 'Full Analysis Results')
-}
-
-async function submit(url, text, title) {
-  if (!selectedFile.value) return
-  loading.value = true
-  loadingText.value = text
+async function submit(action) {
+  if (!selectedFile.value || loading.value) return
   error.value = ''
   result.value = null
-
+  loading.value = true
   const form = new FormData()
   form.append('file', selectedFile.value)
-
+  form.append('job_description', jobDescription.value.trim())
+  form.append('api_key', apiKey.value.trim())
   try {
-    const res = await axios.post(url, form)
-    if (url === '/api/cv/optimize') {
-      const disposition = res.headers['content-disposition']
-      let filename = 'optimized_cv.docx'
-      if (disposition) {
-        const match = disposition.match(/filename="?(.+?)"?$/)
-        if (match) filename = match[1]
-      }
-      const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
-      const link = document.createElement('a')
-      link.href = URL.createObjectURL(blob)
-      link.download = filename
-      link.click()
-      URL.revokeObjectURL(link.href)
-      result.value = {
-        feedback: 'Your optimized CV has been downloaded as a DOCX file.',
-        downloadUrl: null,
-        optimizedText: null
-      }
-    } else {
-      result.value = res.data
-      if (result.value.download_url) {
-        result.value.downloadUrl = result.value.download_url
-      }
-    }
-    resultTitle.value = title
+    const response = await axios.post(`/api/cv/${action}`, form)
+    result.value = response.data
   } catch (err) {
-    error.value = err.response?.data?.detail || 'An error occurred. Please try again.'
+    const detail = err.response?.data?.detail
+    error.value = typeof detail === 'string' ? detail : '请求失败，请检查网络及输入后重试。'
   } finally {
     loading.value = false
   }
 }
-
-function reset() {
-  result.value = null
-  selectedFile.value = null
-  error.value = ''
-}
 </script>
 
 <style scoped>
-.upload-card {
-  background: #fff;
-  border-radius: 12px;
-  padding: 40px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
-.upload-zone {
-  border: 2px dashed #d0d5dd;
-  border-radius: 8px;
-  padding: 48px 24px;
-  text-align: center;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.upload-zone:hover, .upload-zone.drag-over {
-  border-color: #1a73e8;
-  background: #f0f7ff;
-}
-
-.upload-icon {
-  margin-bottom: 16px;
-}
-
-.upload-text {
-  font-size: 16px;
-  color: #333;
-  margin-bottom: 8px;
-}
-
-.upload-text a {
-  color: #1a73e8;
-  text-decoration: underline;
-}
-
-.upload-hint {
-  font-size: 12px;
-  color: #888;
-}
-
-.actions {
-  display: flex;
-  gap: 12px;
-  margin-top: 24px;
-  flex-wrap: wrap;
-}
-
-.btn {
-  padding: 10px 24px;
-  border: none;
-  border-radius: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s;
-  text-decoration: none;
-  display: inline-block;
-}
-
-.btn-primary {
-  background: #1a73e8;
-  color: #fff;
-}
-.btn-primary:hover {
-  background: #1557b0;
-}
-
-.btn-secondary {
-  background: #34a853;
-  color: #fff;
-}
-.btn-secondary:hover {
-  background: #2d8f47;
-}
-
-.btn-accent {
-  background: #ea4335;
-  color: #fff;
-}
-.btn-accent:hover {
-  background: #c5221f;
-}
-
-.btn-outline {
-  background: transparent;
-  color: #1a73e8;
-  border: 1px solid #1a73e8;
-}
-.btn-outline:hover {
-  background: #f0f7ff;
-}
-
-.error {
-  margin-top: 16px;
-  padding: 12px;
-  background: #fef2f2;
-  color: #dc2626;
-  border-radius: 8px;
-  font-size: 14px;
-}
-
-.loading {
-  text-align: center;
-  padding: 80px 24px;
-}
-
-.spinner {
-  width: 40px;
-  height: 40px;
-  border: 4px solid #e5e7eb;
-  border-top: 4px solid #1a73e8;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-  margin: 0 auto 16px;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.loading p {
-  color: #666;
-  font-size: 16px;
-}
-
-.result {
-  background: #fff;
-  border-radius: 12px;
-  padding: 32px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-}
-
-.result-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.result-header h2 {
-  font-size: 22px;
-  color: #111;
-}
-
-.feedback {
-  line-height: 1.7;
-  font-size: 15px;
-}
-
-.feedback :deep(h1), .feedback :deep(h2), .feedback :deep(h3) {
-  margin-top: 20px;
-  margin-bottom: 10px;
-  color: #111;
-}
-
-.feedback :deep(h2) {
-  font-size: 18px;
-  border-bottom: 1px solid #e5e7eb;
-  padding-bottom: 6px;
-}
-
-.feedback :deep(h3) {
-  font-size: 16px;
-}
-
-.feedback :deep(p) {
-  margin-bottom: 12px;
-}
-
-.feedback :deep(ul), .feedback :deep(ol) {
-  margin-bottom: 12px;
-  padding-left: 24px;
-}
-
-.feedback :deep(li) {
-  margin-bottom: 4px;
-}
-
-.feedback :deep(strong) {
-  color: #111;
-}
-
-.optimized-section {
-  margin-top: 32px;
-  padding-top: 24px;
-  border-top: 1px solid #e5e7eb;
-}
-
-.optimized-section h3 {
-  font-size: 18px;
-  margin-bottom: 16px;
-  color: #111;
-}
-
-.download-btn {
-  margin-bottom: 20px;
-}
-
-.optimized-text {
-  background: #f9fafb;
-  border-radius: 8px;
-  padding: 20px;
-  font-size: 14px;
-  line-height: 1.6;
-  white-space: pre-wrap;
-}
+.card { background: white; border-radius: 14px; padding: 28px; margin-bottom: 24px; box-shadow: 0 2px 8px #0000000d; }
+h2 { margin-bottom: 20px; font-size: 22px; } h3 { margin-top: 28px; }
+label { display: block; font-weight: 600; margin: 20px 0 8px; }
+input, textarea { width: 100%; padding: 12px; border: 1px solid #b7c5d6; border-radius: 8px; font: inherit; }
+textarea { resize: vertical; } .key-row { display: flex; gap: 8px; } .key-row input { min-width: 0; }
+.hint { color: #536479; font-size: 13px; line-height: 1.7; margin-top: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0; }
+button, a { background: #1763bc; color: white; padding: 11px 16px; border: 0; border-radius: 8px; font: inherit; cursor: pointer; text-decoration: none; }
+button:disabled { opacity: .5; cursor: wait; } .secondary { background: #eaf1fa; color: #174675; white-space: nowrap; }
+.error { background: #fef2f2; color: #a82020; padding: 14px; border-radius: 8px; }
+.notice { background: #fff6dc; padding: 14px; border-radius: 8px; line-height: 1.7; }
+.scores { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 20px; }
+.scores span { display: block; color: #536479; } .scores strong { display: block; font-size: 32px; color: #174675; margin-top: 8px; } .scores .status { font-size: 20px; }
+.document { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.8; margin: 20px 0; }
+summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
+.requirement { border-top: 1px solid #e0e7ef; padding: 14px 0; line-height: 1.7; } .requirement p { color: #536479; overflow-wrap: anywhere; }
+.code { background: #f1f5f9; padding: 16px; overflow-x: auto; font-size: 12px; }
+@media (max-width: 600px) { .card { padding: 18px; } .key-row { flex-wrap: wrap; } }
 </style>
