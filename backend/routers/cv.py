@@ -105,7 +105,8 @@ def create_outputs(result, file_id):
         text = result[field]
         generate_cv_docx(text, str(directory / (name + '.docx')))
         (directory / (name + '.txt')).write_text(text, encoding='utf-8')
-        latex = generate_latex(text)
+        latex = generate_latex(text, resume=result.get('resume_layout'),
+                               document_type='cv' if name == 'optimized_cv' else 'letter')
         (directory / (name + '.tex')).write_text(latex, encoding='utf-8')
         result['latex' if name == 'optimized_cv' else 'cover_letter_latex'] = latex
     with zipfile.ZipFile(directory / 'overleaf.zip', 'w', zipfile.ZIP_DEFLATED) as archive:

@@ -1,59 +1,39 @@
 <template>
-  <div class="home">
-    <form class="card" @submit.prevent="submit('full')">
-      <h2>为目标职位准备申请材料</h2>
-      <label for="api-key">Gemini API Key</label>
-      <div class="key-row">
-        <input id="api-key" v-model="apiKey" :type="showKey ? 'text' : 'password'" autocomplete="off" spellcheck="false" placeholder="填写 API Key，或使用服务器已配置的 Key" :disabled="loading" />
-        <button type="button" class="secondary" @click="showKey = !showKey" :aria-pressed="showKey">{{ showKey ? '隐藏' : '显示' }}</button>
-        <button type="button" class="secondary" @click="apiKey = ''" :disabled="loading">清除</button>
-      </div>
-      <p class="hint">Key 仅保留在当前页面内存中，用于本次请求，不保存到浏览器。简历和职位描述将发送给 Gemini。</p>
-      <label for="cv-file">上传简历</label>
-      <input id="cv-file" type="file" accept=".txt,.docx,.pdf" @change="selectFile" :disabled="loading" />
-      <p class="hint">支持 TXT、DOCX、可提取文字的 PDF，最大 10 MB。</p>
-      <label for="job-description">Job Description · 职位描述</label>
-      <textarea id="job-description" v-model="jobDescription" rows="8" maxlength="30000" :disabled="loading" placeholder="粘贴职位职责、必备技能和任职要求，以生成针对性简历和 Cover Letter。" />
-      <p class="hint">目标匹配度 ≥98%。按职位要求逐项评估，完全满足计 1 分、部分满足计 0.5 分。结果是 AI 估算，不代表招聘系统评分；不会添加原简历中不存在的经历。</p>
-      <div class="actions">
-        <button :disabled="loading || !selectedFile" type="submit">生成简历 + Cover Letter</button>
-        <button :disabled="loading || !selectedFile" type="button" class="secondary" @click="submit('analyze')">仅分析匹配度</button>
-      </div>
-      <p v-if="loading" role="status" class="notice">正在分析并生成材料，最多进行两轮优化，可能需要几分钟…</p>
-      <p v-if="error" role="alert" class="error">{{ error }}</p>
+  <div>
+    <section class="hero">
+      <div class="hero-copy"><div class="eyebrow"><span></span> YOUR NEXT CHAPTER</div><h1>你的经历，<br>值得更好的<span class="accent-word">表达。</span></h1><p>从一份简历，到一套有针对性的申请材料。<br>连接目标职位，让你的能力清晰呈现。</p><div class="hero-tags"><span>职位匹配分析</span><span>定制求职信</span><span>Overleaf 就绪</span></div></div>
+      <div class="hero-art" aria-hidden="true"><div class="art-orbit"></div><div class="floating-label"><span>✦</span> A better fit. A clearer story.</div><div class="resume-paper"><div class="paper-kicker">YOUR NAME</div><div class="paper-role">YOUR NEXT OPPORTUNITY</div><div class="paper-contact"></div><div class="paper-section">PROFESSIONAL PROFILE</div><div class="paper-lines"><i></i><i></i><i></i></div><div class="paper-section">EXPERIENCE</div><div class="paper-job"></div><div class="paper-lines"><i></i><i></i><i></i></div><div class="paper-section">CORE EXPERTISE</div><div class="paper-chips"><i></i><i></i><i></i></div></div><div class="template-badge"><span>↗</span><div>Designed to stand out<small>Navy & Teal · LaTeX Template</small></div></div></div>
+    </section>
+
+    <form class="workspace" @submit.prevent="submit('full')">
+      <aside class="setup-column">
+        <section class="panel settings-panel"><div class="panel-eyebrow">WORKSPACE SETTINGS</div><h2>连接你的 AI 助手 <span class="tiny-badge">GEMINI</span></h2><label for="api-key">API Key</label><div class="key-field"><input id="api-key" v-model="apiKey" :type="showKey ? 'text' : 'password'" autocomplete="off" spellcheck="false" placeholder="输入 Gemini API Key" :disabled="loading" /><button type="button" class="key-toggle" @click="showKey = !showKey" :aria-pressed="showKey">{{ showKey ? '隐藏' : '显示' }}</button></div><div class="field-foot"><span>仅在当前页面临时使用</span><button type="button" class="text-button" @click="apiKey = ''" :disabled="loading">清除 Key</button></div><p class="subtle">留空可使用服务器配置。简历与职位描述会发送至 Gemini 进行处理。</p></section>
+        <section class="template-card"><div class="template-icon">Aa<span>01</span></div><div class="panel-eyebrow">YOUR SIGNATURE TEMPLATE</div><h3>经典，从细节开始。</h3><p>海军蓝标题、青绿分隔线、紧凑双栏履历。沿用你提供的专业简历版式。</p><div class="template-specs"><span>A4 / 10pt</span><span>中英双语</span><span>XeLaTeX</span></div></section>
+        <div class="privacy-note"><span>◇</span><p>以真实经历为基础优化。<br>保留事实，让表达更有力量。</p></div>
+      </aside>
+
+      <section class="panel input-panel"><div class="section-heading"><div><div class="panel-eyebrow">LET’S BUILD YOUR APPLICATION</div><h2>从这里开始</h2></div><span class="step-count">01 — 02</span></div>
+        <div class="field-heading"><label for="cv-file"><span class="step-number">01</span> 添加你的简历</label><span>TXT / DOCX / PDF</span></div>
+        <label class="upload-area" :class="{ 'has-file': selectedFile, 'dragging': dragging }" @dragover.prevent="dragging = !loading" @dragleave.prevent="dragging = false" @drop.prevent="handleDrop"><input id="cv-file" type="file" accept=".txt,.docx,.pdf" @change="selectFile" :disabled="loading" /><span class="upload-symbol">{{ selectedFile ? '✓' : '↑' }}</span><strong>{{ selectedFile ? selectedFile.name : '拖入简历，或点击选择文件' }}</strong><span>{{ selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} KB · 点击更换文件` : '可提取文字的文件 · 最大 10 MB' }}</span></label>
+        <div class="field-heading jd-heading"><label for="job-description"><span class="step-number">02</span> 告诉我们你的目标职位</label><span>JOB DESCRIPTION</span></div>
+        <textarea id="job-description" v-model="jobDescription" rows="8" maxlength="30000" :disabled="loading" placeholder="粘贴职位描述…&#10;&#10;包含工作职责、任职要求和技能偏好，可以获得更有针对性的优化结果。" />
+        <div class="field-foot"><span>选填 · 留空将生成通用申请材料</span><span>{{ jobDescription.length.toLocaleString() }} / 30,000</span></div>
+        <div class="target-note"><div class="target-icon">◎</div><p><strong>以 98% 匹配度为优化目标</strong><span>逐项评估职位要求，最多优化两轮。实际分数取决于你的经历，不会为达标编造资历。</span></p></div>
+        <div class="submit-row"><button :disabled="loading || !selectedFile" type="submit" class="primary-button">{{ loading ? '正在准备你的申请材料…' : '生成我的申请材料' }} <span v-if="!loading">↗</span></button><button :disabled="loading || !selectedFile" type="button" class="secondary-button" @click="submit('analyze')">仅分析匹配度</button></div>
+        <div v-if="loading" role="status" class="progress-note"><span class="spinner"></span>正在阅读经历、评估职位并优化表达，请稍候。可能需要几分钟。</div><p v-if="error" role="alert" class="error">{{ error }}</p>
+      </section>
     </form>
 
-    <section v-if="result" class="card" aria-live="polite">
-      <h2>评估结果</h2>
-      <div v-if="result.before_match" class="scores">
-        <div><span>原简历匹配度</span><strong>{{ result.before_match.score }}%</strong></div>
-        <div v-if="result.after_match"><span>优化后匹配度</span><strong>{{ result.after_match.score }}%</strong></div>
-        <div v-if="result.after_match"><span>目标 98%</span><strong class="status">{{ result.target_met ? '已达到评估目标' : '尚未达到目标' }}</strong></div>
-      </div>
-      <p v-if="result.after_match && !result.target_met" class="notice">已完成 {{ result.attempts }} 轮优化。以下未满足要求需要真实经历或技能支持，不能仅靠改写达到 98%。</p>
-      <p class="document">{{ result.feedback }}</p>
-      <details v-if="assessment" open>
-        <summary>逐项要求、证据与缺口</summary>
-        <article v-for="item in assessment.evidence" :key="item.requirement_index" class="requirement">
-          <strong>{{ statusLabels[item.status] }} · {{ item.requirement }}</strong>
-          <p v-if="item.original_evidence">原始证据：{{ item.original_evidence }}</p>
-          <p v-if="item.resume_evidence">当前简历：{{ item.resume_evidence }}</p>
-          <p v-if="item.gap">缺口 / 建议：{{ item.gap }}</p>
-        </article>
-      </details>
-      <template v-if="result.optimized_text">
-        <h3>优化后的简历</h3>
-        <div class="actions"><a :href="result.downloads.cv_docx" download>下载 Word</a><a :href="result.downloads.cv_tex" download>下载 LaTeX</a></div>
-        <pre class="document">{{ result.optimized_text }}</pre>
-        <h3>Cover Letter · 求职信</h3>
-        <div class="actions"><a :href="result.downloads.cover_letter_docx" download>下载 Word</a><a :href="result.downloads.cover_letter_txt" download>下载 TXT</a><a :href="result.downloads.cover_letter_tex" download>下载 LaTeX</a></div>
-        <pre class="document">{{ result.cover_letter }}</pre>
-        <h3>Overleaf 项目</h3>
-        <p class="hint">下载 ZIP 并在 Overleaf 中选择「New Project → Upload Project」，编译器选择 XeLaTeX。main.tex 是简历，将主文档切换为 cover_letter.tex 可编译求职信。</p>
-        <div class="actions"><a :href="result.downloads.overleaf_zip" download>下载 Overleaf ZIP</a></div>
-        <details><summary>查看简历 LaTeX 代码</summary><pre class="code">{{ result.latex }}</pre></details>
-        <details><summary>查看求职信 LaTeX 代码</summary><pre class="code">{{ result.cover_letter_latex }}</pre></details>
-      </template>
+    <section v-if="result" class="results" aria-live="polite">
+      <div class="results-heading"><div><div class="eyebrow">YOUR APPLICATION, REFINED</div><h2>下一站，准备就绪。</h2></div><a v-if="result.downloads" :href="result.downloads.overleaf_zip" class="secondary-button" download>↓ 下载 Overleaf 项目</a></div>
+      <div v-if="result.before_match" class="score-grid"><div class="score-card"><span>原简历匹配度</span><strong>{{ result.before_match.score }}<small>%</small></strong><div class="score-track"><i :style="{ width: `${result.before_match.score}%` }"></i></div></div><div v-if="result.after_match" class="score-card score-highlight"><span>优化后匹配度</span><strong>{{ result.after_match.score }}<small>%</small></strong><div class="score-track"><i :style="{ width: `${result.after_match.score}%` }"></i></div></div><div class="score-card score-context"><span>真实经历 · 有据可循</span><h3>{{ result.after_match ? (result.target_met ? '已达到评估目标' : '看清优势，也看清差距。') : '找到你的下一步。' }}</h3><p>AI 估算，不代表招聘系统评分。每项要求等权：满足 1 分，部分满足 0.5 分。</p></div></div>
+      <p v-if="result.after_match && !result.target_met" class="notice">已完成 {{ result.attempts }} 轮优化，尚未达到 98%。未满足要求需要真实经历或技能支持，可在下方查看具体缺口。</p>
+      <section class="panel assessment-panel"><div class="panel-eyebrow">INSIGHTS & EVIDENCE</div><h3>让每一项匹配都有依据</h3><p class="document feedback-text">{{ result.feedback }}</p><details v-if="assessment"><summary>查看 {{ assessment.evidence.length }} 项职位要求的证据与建议 <span>＋</span></summary><article v-for="item in assessment.evidence" :key="item.requirement_index" class="requirement"><div><span class="status-pill" :class="item.status">{{ statusLabels[item.status] }}</span><strong>{{ item.requirement }}</strong></div><p v-if="item.original_evidence">原始证据：{{ item.original_evidence }}</p><p v-if="item.resume_evidence">当前简历：{{ item.resume_evidence }}</p><p v-if="item.gap">缺口 / 建议：{{ item.gap }}</p></article></details></section>
+      <section v-if="result.optimized_text" class="panel output-panel"><div class="output-nav" role="tablist" aria-label="申请材料"><button v-for="item in outputTabs" :key="item.id" :id="`tab-${item.id}`" type="button" role="tab" :aria-controls="`panel-${item.id}`" :aria-selected="activeTab === item.id" :class="{ active: activeTab === item.id }" @click="activeTab = item.id">{{ item.label }}</button></div>
+        <div v-if="activeTab === 'cv'" id="panel-cv" role="tabpanel" aria-labelledby="tab-cv"><div class="output-heading"><div><span class="panel-eyebrow">TAILORED RESUME</span><h3>你的专属简历</h3></div><div class="download-actions"><a :href="result.downloads.cv_docx" download>↓ Word</a><a :href="result.downloads.cv_tex" download>↓ LaTeX</a></div></div><pre class="document document-preview">{{ result.optimized_text }}</pre></div>
+        <div v-if="activeTab === 'letter'" id="panel-letter" role="tabpanel" aria-labelledby="tab-letter"><div class="output-heading"><div><span class="panel-eyebrow">A PERSONAL INTRODUCTION</span><h3>Cover Letter · 求职信</h3></div><div class="download-actions"><a :href="result.downloads.cover_letter_docx" download>↓ Word</a><a :href="result.downloads.cover_letter_txt" download>↓ TXT</a></div></div><pre class="document document-preview">{{ result.cover_letter }}</pre></div>
+        <div v-if="activeTab === 'latex'" id="panel-latex" role="tabpanel" aria-labelledby="tab-latex"><div class="output-heading"><div><span class="panel-eyebrow">READY FOR OVERLEAF</span><h3>完整代码，一键带走。</h3></div><a class="text-link" :href="result.downloads.overleaf_zip" download>↓ 下载 ZIP</a></div><p class="latex-instructions">复制完整代码至 Overleaf，选择 <strong>XeLaTeX</strong> 编译。或上传 ZIP 项目：main.tex 为简历，cover_letter.tex 为求职信。</p><CodePanel :code="result.latex" filename="main.tex" /><CodePanel :code="result.cover_letter_latex" filename="cover_letter.tex" /><div class="download-actions"><a :href="result.downloads.cv_tex" download>↓ 简历 .tex</a><a :href="result.downloads.cover_letter_tex" download>↓ 求职信 .tex</a></div></div>
+      </section>
     </section>
   </div>
 </template>
@@ -61,69 +41,45 @@
 <script setup>
 import { ref, computed } from 'vue'
 import axios from 'axios'
-
+import CodePanel from '../components/CodePanel.vue'
 const selectedFile = ref(null)
 const apiKey = ref('')
 const showKey = ref(false)
 const jobDescription = ref('')
 const loading = ref(false)
+const dragging = ref(false)
 const error = ref('')
 const result = ref(null)
+const activeTab = ref('cv')
+const outputTabs = [{ id: 'cv', label: '01  优化简历' }, { id: 'letter', label: '02  Cover Letter' }, { id: 'latex', label: '03  LaTeX 代码' }]
 const assessment = computed(() => result.value?.after_match || result.value?.before_match)
 const statusLabels = { met: '满足', partial: '部分满足', missing: '未满足' }
-
-function selectFile(event) {
+function setFile(file) {
+  if (loading.value) return
   selectedFile.value = null
   result.value = null
   error.value = ''
-  const file = event.target.files?.[0]
   if (!file) return
   if (!/\.(txt|docx|pdf)$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
     error.value = '请上传不超过 10 MB 的 TXT、DOCX 或 PDF。'
-    event.target.value = ''
     return
   }
   selectedFile.value = file
 }
-
+function selectFile(event) { setFile(event.target.files?.[0]); event.target.value = '' }
+function handleDrop(event) { dragging.value = false; setFile(event.dataTransfer.files?.[0]) }
 async function submit(action) {
   if (!selectedFile.value || loading.value) return
   error.value = ''
   result.value = null
   loading.value = true
+  activeTab.value = 'cv'
   const form = new FormData()
   form.append('file', selectedFile.value)
   form.append('job_description', jobDescription.value.trim())
   form.append('api_key', apiKey.value.trim())
-  try {
-    const response = await axios.post(`/api/cv/${action}`, form)
-    result.value = response.data
-  } catch (err) {
-    const detail = err.response?.data?.detail
-    error.value = typeof detail === 'string' ? detail : '请求失败，请检查网络及输入后重试。'
-  } finally {
-    loading.value = false
-  }
+  try { result.value = (await axios.post(`/api/cv/${action}`, form)).data }
+  catch (err) { const detail = err.response?.data?.detail; error.value = typeof detail === 'string' ? detail : '请求失败，请检查网络及输入后重试。' }
+  finally { loading.value = false }
 }
 </script>
-
-<style scoped>
-.card { background: white; border-radius: 14px; padding: 28px; margin-bottom: 24px; box-shadow: 0 2px 8px #0000000d; }
-h2 { margin-bottom: 20px; font-size: 22px; } h3 { margin-top: 28px; }
-label { display: block; font-weight: 600; margin: 20px 0 8px; }
-input, textarea { width: 100%; padding: 12px; border: 1px solid #b7c5d6; border-radius: 8px; font: inherit; }
-textarea { resize: vertical; } .key-row { display: flex; gap: 8px; } .key-row input { min-width: 0; }
-.hint { color: #536479; font-size: 13px; line-height: 1.7; margin-top: 8px; }
-.actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 18px 0; }
-button, a { background: #1763bc; color: white; padding: 11px 16px; border: 0; border-radius: 8px; font: inherit; cursor: pointer; text-decoration: none; }
-button:disabled { opacity: .5; cursor: wait; } .secondary { background: #eaf1fa; color: #174675; white-space: nowrap; }
-.error { background: #fef2f2; color: #a82020; padding: 14px; border-radius: 8px; }
-.notice { background: #fff6dc; padding: 14px; border-radius: 8px; line-height: 1.7; }
-.scores { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 20px; }
-.scores span { display: block; color: #536479; } .scores strong { display: block; font-size: 32px; color: #174675; margin-top: 8px; } .scores .status { font-size: 20px; }
-.document { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; line-height: 1.8; margin: 20px 0; }
-summary { cursor: pointer; padding: 14px 0; font-weight: 600; }
-.requirement { border-top: 1px solid #e0e7ef; padding: 14px 0; line-height: 1.7; } .requirement p { color: #536479; overflow-wrap: anywhere; }
-.code { background: #f1f5f9; padding: 16px; overflow-x: auto; font-size: 12px; }
-@media (max-width: 600px) { .card { padding: 18px; } .key-row { flex-wrap: wrap; } }
-</style>

@@ -11,6 +11,7 @@ from main import app
 from routers import cv
 from services.ai_service import Assessment, Evidence, score_assessment, run_application, Requirements, Draft, Letter
 from services.latex_generator import generate_latex
+from services.ai_service import layout_preserves_content
 
 
 class ApplicationTests(unittest.TestCase):
@@ -38,7 +39,7 @@ class ApplicationTests(unittest.TestCase):
     def test_bounded_optimization_does_not_claim_target(self):
         review = Assessment(feedback='Gap', evidence=[Evidence(requirement_index=0, status='missing', original_evidence='', resume_evidence='', gap='No AWS')])
         responses = [Requirements(requirements=['AWS']), review, Draft(optimized_text='Python developer'), review,
-                     Draft(optimized_text='Python developer'), review, Letter(cover_letter='Dear hiring manager')]
+                     Draft(optimized_text='Python developer'), review, Letter(cover_letter='Dear hiring manager'), ValueError('layout fallback')]
         with patch('services.ai_service.genai.Client'), patch('services.ai_service._generate', side_effect=responses):
             result = run_application('Python developer', 'AWS required', 'test-key')
         self.assertEqual(result['attempts'], 2)
@@ -48,7 +49,7 @@ class ApplicationTests(unittest.TestCase):
     def test_target_reached_stops_after_first_rewrite(self):
         partial = Assessment(feedback='Improve wording', evidence=[Evidence(requirement_index=0, status='partial', original_evidence='Python', resume_evidence='Python', gap='Make skill explicit')])
         met = Assessment(feedback='Matched', evidence=[Evidence(requirement_index=0, status='met', original_evidence='Python', resume_evidence='Python', gap='')])
-        responses = [Requirements(requirements=['Python']), partial, Draft(optimized_text='Python developer'), met, Letter(cover_letter='Dear team')]
+        responses = [Requirements(requirements=['Python']), partial, Draft(optimized_text='Python developer'), met, Letter(cover_letter='Dear team'), ValueError('layout fallback')]
         with patch('services.ai_service.genai.Client'), patch('services.ai_service._generate', side_effect=responses):
             result = run_application('Python developer', 'Python required', 'test-key')
         self.assertTrue(result['target_met'])
@@ -77,6 +78,24 @@ class ApplicationTests(unittest.TestCase):
                 self.assertEqual(client.post('/api/cv/full', files={'file': ('bad.exe', b'x')}).status_code, 400)
                 self.assertEqual(client.post('/api/cv/full', files={'file': ('empty.txt', b'')}).status_code, 400)
                 self.assertEqual(client.get('/api/cv/download/not-valid/optimized_cv.tex').status_code, 404)
+
+    def test_structured_template_and_content_preservation(self):
+        layout = {'name': 'Jane Doe', 'headline': 'Engineer', 'contact_lines': ['Auckland'],
+                  'sections': [{'heading': 'Experience', 'paragraphs': [], 'entries': [
+                      {'title': 'Example Co', 'subtitle': 'Developer', 'dates': '2026',
+                       'location': 'NZ', 'paragraphs': [], 'bullets': ['Built Python tools'],
+                       'technologies': 'Python & SQL'}]}]}
+        original = 'Jane Doe\nEngineer\nAuckland\nExperience\nExample Co Developer 2026 NZ\n- Built Python tools\nPython & SQL'
+        self.assertTrue(layout_preserves_content(layout, original))
+        self.assertFalse(layout_preserves_content(layout, original + '\nAWS certified'))
+        self.assertFalse(layout_preserves_content(layout, original.replace('Python', 'Java')))
+        latex = generate_latex(original, resume=layout)
+        self.assertIn(r'\documentclass[10pt,a4paper]{article}', latex)
+        self.assertIn(r'\definecolor{navy}{HTML}{172B4D}', latex)
+        self.assertIn(r'\role{Example Co}{Developer}{2026}{NZ}', latex)
+        self.assertIn(r'\tech{Python \& SQL}', latex)
+        self.assertIn(r'\begin{itemize}', latex)
+        self.assertTrue(latex.endswith('\\end{document}\n'))
 
     def test_sdk_client_configuration(self):
         from google import genai

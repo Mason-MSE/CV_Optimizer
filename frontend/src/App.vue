@@ -1,43 +1,10 @@
 <template>
-  <div class="app">
-    <header class="header">
-      <h1>CV Optimizer</h1>
-      <p>职位匹配 · 简历优化 · Cover Letter · Overleaf 导出</p>
+  <div class="app-shell">
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="CV Studio 首页"><span class="brand-mark">cv<span>•</span></span><span>CV Studio<small>CAREER, CONSIDERED.</small></span></a>
+      <div class="header-note"><span class="status-dot"></span> Powered by Gemini <span class="header-divider">/</span> 为下一步做好准备</div>
     </header>
-    <main class="main">
-      <router-view />
-    </main>
+    <main><router-view /></main>
+    <footer class="site-footer"><span>CV STUDIO <span class="footer-dot">·</span> 让真实经历，被更好地看见。</span><span>Built around your experience.</span></footer>
   </div>
 </template>
-
-<script setup>
-</script>
-
-<style scoped>
-.app {
-  min-height: 100vh;
-}
-
-.header {
-  background: linear-gradient(135deg, #1a73e8, #0d47a1);
-  color: #fff;
-  padding: 32px 24px;
-  text-align: center;
-}
-
-.header h1 {
-  font-size: 28px;
-  margin-bottom: 8px;
-}
-
-.header p {
-  font-size: 14px;
-  opacity: 0.9;
-}
-
-.main {
-  max-width: 900px;
-  margin: 0 auto;
-  padding: 24px;
-}
-</style>

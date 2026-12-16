@@ -1,4 +1,5 @@
-"""Generate safe, self-contained Overleaf documents compiled with XeLaTeX."""
+"""Render the user's navy/teal CV template without executing document content."""
+import re
 
 
 def escape_latex(text):
@@ -8,23 +9,104 @@ def escape_latex(text):
     return ''.join(replacements.get(char, char) for char in text)
 
 
-def generate_latex(text):
-    body = []
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            body.append(r'\medskip')
-        elif line.startswith(('- ', '* ', '• ')):
-            body.append(r'\noindent\textbullet\quad ' + escape_latex(line[2:]) + r'\par')
-        else:
-            body.append(r'\noindent ' + escape_latex(line) + r'\par')
-    return r'''% Compile with XeLaTeX in Overleaf (Menu > Compiler).
-\documentclass[11pt,a4paper]{article}
-\usepackage[margin=0.8in]{geometry}
-\usepackage[UTF8,fontset=fandol]{ctex}
-\usepackage{enumitem}
+PREAMBLE = r'''% Overleaf: select XeLaTeX (also supports Chinese).
+\documentclass[10pt,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+  \usepackage[UTF8,fontset=fandol,scheme=plain]{ctex}
+\fi
+\usepackage[margin=1.4cm,top=1.2cm,bottom=1.15cm]{geometry}
+\usepackage{xcolor,enumitem,hyperref,titlesec,microtype,tabularx}
+\definecolor{navy}{HTML}{172B4D}
+\definecolor{teal}{HTML}{087E8B}
+\definecolor{muted}{HTML}{526276}
+\definecolor{line}{HTML}{D7E0E8}
+\hypersetup{colorlinks=true,urlcolor=teal}
 \pagestyle{empty}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{5pt}
+\setlength{\parskip}{0pt}
+\linespread{1.0}
+\setlist[itemize]{leftmargin=1.3em,itemsep=1.5pt,topsep=2pt,parsep=0pt,partopsep=0pt}
+\titleformat{\section}{\color{navy}\bfseries\fontsize{10.2}{12}\selectfont}{}{0pt}{}[\vspace{2pt}{\color{teal}\rule{\linewidth}{1pt}}]
+\titlespacing*{\section}{0pt}{7pt}{4pt}
+\newcommand{\role}[4]{\vspace{3pt}{\color{navy}\textbf{#1}}\hfill{\color{muted}\footnotesize\textbf{#3}}\\[-1pt]{\color{teal}\small\textbf{#2}}\hfill{\color{muted}\footnotesize #4}\par\vspace{1pt}}
+\newcommand{\tech}[1]{{\color{muted}\footnotesize\textbf{Technologies:} #1}\par}
+\newcommand{\project}[2]{{\color{navy}\textbf{#1}}\hfill{\color{muted}\footnotesize\textbf{#2}}\par}
 \begin{document}
-''' + '\n'.join(body) + '\n' + r'\end{document}' + '\n'
+'''
+
+
+def _paragraph(text):
+    return escape_latex(text) + r'\par\vspace{2pt}'
+
+
+def _bullets(items):
+    if not items:
+        return []
+    return [r'\begin{itemize}', *[r'\item ' + escape_latex(item) for item in items], r'\end{itemize}']
+
+
+def render_structured(resume):
+    e = escape_latex
+    body = []
+    if resume['name']:
+        body.append(r'{\color{navy}\fontsize{23}{27}\selectfont\bfseries ' + e(resume['name']) + r'}\par\vspace{3pt}')
+    if resume['headline']:
+        body.append(r'{\color{teal}\fontsize{11.4}{14}\selectfont\bfseries ' + e(resume['headline']) + r'}\par\vspace{5pt}')
+    for contact in resume['contact_lines']:
+        body.append(r'{\color{muted}\small ' + e(contact) + r'}\par\vspace{3pt}')
+    body.append(r'\vspace{4pt}{\color{line}\rule{\linewidth}{0.6pt}}')
+    for section in resume['sections']:
+        body.append(r'\section{' + e(section['heading']) + '}')
+        body.extend(_paragraph(text) for text in section['paragraphs'])
+        for entry in section['entries']:
+            if entry['subtitle'] or entry['location']:
+                body.append(r'\role{' + e(entry['title']) + '}{' + e(entry['subtitle']) + '}{' + e(entry['dates']) + '}{' + e(entry['location']) + '}')
+            elif entry['title']:
+                body.append(r'\project{' + e(entry['title']) + '}{' + e(entry['dates']) + '}')
+            body.extend(_paragraph(text) for text in entry['paragraphs'])
+            body.extend(_bullets(entry['bullets']))
+            if entry['technologies']:
+                body.append(r'\tech{' + e(entry['technologies']) + '}')
+    return body
+
+
+def generate_latex(text, resume=None, document_type='cv'):
+    if resume is not None and document_type == 'cv':
+        body = render_structured(resume)
+    else:
+        body = []
+        in_list = False
+        first = True
+        for line in text.splitlines():
+            line = line.strip()
+            if not line:
+                if in_list:
+                    body.append(r'\end{itemize}')
+                    in_list = False
+                body.append(r'\vspace{4pt}')
+                continue
+            if line.startswith(('- ', '* ', '• ')):
+                if not in_list:
+                    body.append(r'\begin{itemize}')
+                    in_list = True
+                body.append(r'\item ' + escape_latex(line[2:]))
+                continue
+            if in_list:
+                body.append(r'\end{itemize}')
+                in_list = False
+            if document_type == 'cv' and first:
+                body.append(r'{\color{navy}\fontsize{23}{27}\selectfont\bfseries ' + escape_latex(line) + r'}\par\vspace{5pt}')
+            elif document_type == 'cv' and (line.isupper() or re.fullmatch(r'(Professional Profile|Professional Summary|Summary|Core Expertise|Skills|Technical Skills|Professional Experience|Work Experience|Experience|Education|Projects|Certifications|Additional Information|个人简介|工作经历|教育背景|专业技能)[:：]?', line, re.I)):
+                body.append(r'\section{' + escape_latex(line.rstrip(':：')) + '}')
+            else:
+                body.append(_paragraph(line))
+            first = False
+        if in_list:
+            body.append(r'\end{itemize}')
+    return PREAMBLE + '\n'.join(body) + '\n' + r'\end{document}' + '\n'
