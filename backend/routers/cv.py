@@ -1,3 +1,4 @@
+import logging
 import os
 import uuid
 from fastapi import APIRouter, UploadFile, File, Form, HTTPException
@@ -12,6 +13,7 @@ from services.latex_generator import generate_latex
 from services.cv_generator import generate_cv_docx
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 UPLOAD_DIR = "uploads"
 OUTPUT_DIR = "outputs"
@@ -78,14 +80,18 @@ async def process(file, job_description, api_key, analysis_only=False):
                 raise HTTPException(400, 'Gemini API Key 无效或没有访问权限。')
             if code == 429:
                 raise HTTPException(429, 'Gemini 配额不足或请求过于频繁，请稍后重试。')
-            raise HTTPException(502, 'Gemini 请求失败，请检查 API Key、模型设置及网络后重试。')
+            logger.exception('Gemini API error (code=%s)', code)
+            raise HTTPException(502, f'Gemini 请求失败（{code or "unknown"}），请检查模型/配额/网络后重试。')
         except ValidationError:
+            logger.exception('Gemini response validation failed')
             raise HTTPException(502, 'Gemini 返回格式不完整，请重试。')
         except ValueError as error:
             if not api_key.strip() and not os.getenv('GOOGLE_API_KEY'):
                 raise HTTPException(400, str(error))
+            logger.exception('Application processing failed')
             raise HTTPException(502, '匹配评估不完整，请重试。')
         except Exception:
+            logger.exception('Unhandled CV processing error')
             raise HTTPException(502, 'AI 服务暂时不可用，请稍后重试。')
         if analysis_only:
             return result
