@@ -33,26 +33,26 @@ class Draft(BaseModel):
 
 
 class ResumeEntry(BaseModel):
-    title: str
-    subtitle: str
-    dates: str
-    location: str
-    paragraphs: list[str]
-    bullets: list[str]
-    technologies: str
+    title: str = ''
+    subtitle: str = ''
+    dates: str = ''
+    location: str = ''
+    paragraphs: list[str] = Field(default_factory=list)
+    bullets: list[str] = Field(default_factory=list)
+    technologies: str = ''
 
 
 class ResumeSection(BaseModel):
-    heading: str
-    paragraphs: list[str]
-    entries: list[ResumeEntry]
+    heading: str = ''
+    paragraphs: list[str] = Field(default_factory=list)
+    entries: list[ResumeEntry] = Field(default_factory=list)
 
 
 class ResumeLayout(BaseModel):
-    name: str
-    headline: str
-    contact_lines: list[str]
-    sections: list[ResumeSection]
+    name: str = ''
+    headline: str = ''
+    contact_lines: list[str] = Field(default_factory=list)
+    sections: list[ResumeSection] = Field(default_factory=list)
 
 
 class Letter(BaseModel):
@@ -163,9 +163,8 @@ def run_application(cv_text, job_description='', api_key='', analysis_only=False
                 'employer title, job subtitle, dates, location, bullets and technologies. '
                 'Preserve section headings and all other text in paragraphs.',
                 final_cv=best_text).model_dump()
-            if layout_preserves_content(extracted, best_text):
-                layout = extracted
-        except (APIError, ValueError, TypeError):
+            layout = normalize_layout(extracted, best_text)
+        except (APIError, ValueError, TypeError, KeyError):
             pass
         return {'optimized_text': best_text, 'cover_letter': letter, 'resume_layout': layout,
                 'feedback': best_match['feedback'] if best_match else '已完成通用简历优化。填写职位描述可评估匹配度。',
@@ -174,21 +173,33 @@ def run_application(cv_text, job_description='', api_key='', analysis_only=False
                 'attempts': attempts}
 
 
+def layout_leaves(layout):
+    if isinstance(layout, str):
+        return [layout]
+    if isinstance(layout, list):
+        return [item for child in layout for item in layout_leaves(child)]
+    if isinstance(layout, dict):
+        return [item for child in layout.values() for item in layout_leaves(child)]
+    return []
+
+
 def layout_preserves_content(layout, text):
-    """Require all source words, and reject new text in any layout field."""
-    import re
-    from collections import Counter
-
-    def leaves(value):
-        if isinstance(value, str):
-            return [value]
-        if isinstance(value, list):
-            return [item for child in value for item in leaves(child)]
-        return [item for child in value.values() for item in leaves(child)]
-
+    """Reject new text in any layout field."""
     normalize = lambda value: ' '.join(value.split()).casefold()
-    parts = leaves(layout)
-    if any(normalize(part) not in normalize(text) for part in parts if part):
-        return False
-    tokens = lambda value: Counter(word for word in re.findall(r"[\w@.+%-]+", value.casefold()) if any(char.isalnum() for char in word))
-    return tokens(' '.join(parts)) == tokens(text)
+    source = normalize(text)
+    return not any(normalize(part) not in source for part in layout_leaves(layout) if part and part.strip())
+
+
+def normalize_layout(layout, text):
+    """Fill missing source lines so the LaTeX output never drops CV content."""
+    if not layout_preserves_content(layout, text):
+        return None
+    parts = layout_leaves(layout)
+    normalize = lambda value: ' '.join(value.split()).casefold()
+    seen = [normalize(part) for part in parts if part and part.strip()]
+    missing = [line.strip() for line in text.splitlines() if line.strip() and normalize(line) not in seen]
+    if missing:
+        sections = list(layout.get('sections') or [])
+        sections.append({'heading': 'Additional Information', 'paragraphs': missing, 'entries': []})
+        layout = {**layout, 'sections': sections}
+    return layout

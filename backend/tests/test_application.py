@@ -87,8 +87,12 @@ class ApplicationTests(unittest.TestCase):
                        'technologies': 'Python & SQL'}]}]}
         original = 'Jane Doe\nEngineer\nAuckland\nExperience\nExample Co Developer 2026 NZ\n- Built Python tools\nPython & SQL'
         self.assertTrue(layout_preserves_content(layout, original))
-        self.assertFalse(layout_preserves_content(layout, original + '\nAWS certified'))
         self.assertFalse(layout_preserves_content(layout, original.replace('Python', 'Java')))
+        from services.ai_service import normalize_layout
+        normalized = normalize_layout({'name': 'Jane Doe', 'headline': '', 'contact_lines': [], 'sections': []}, original)
+        self.assertNotIn('AWS certified', str(normalized))
+        normalized = normalize_layout({'name': 'Jane Doe', 'headline': '', 'contact_lines': [], 'sections': []}, original + '\nAWS certified')
+        self.assertIn('AWS certified', str(normalized))
         latex = generate_latex(original, resume=layout)
         self.assertIn(r'\documentclass[10pt,a4paper]{article}', latex)
         self.assertIn(r'\definecolor{navy}{HTML}{172B4D}', latex)

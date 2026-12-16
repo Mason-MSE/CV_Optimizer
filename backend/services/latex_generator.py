@@ -57,7 +57,18 @@ def preamble(name='', headline='', cjk=False):
 
 
 def _paragraph(text):
+    if ':' in text:
+        label, value = text.split(':', 1)
+        if 0 < len(label.strip()) <= 40 and value.strip() and '\n' not in label:
+            return r'{\small\textbf{' + escape_latex(label.strip() + ':') + r'} ' + format_text(value.strip()) + r'}\par\vspace{2pt}'
     return format_text(text) + r'\par\vspace{2pt}'
+
+
+def _paragraphs_for_section(heading, text):
+    lowered = (heading or '').casefold()
+    if any(key in lowered for key in ('core expertise', 'skills', 'expertise', '技能')):
+        return [_paragraph(text)]
+    return [_paragraph(text)]
 
 
 def _bullets(items):
@@ -69,31 +80,45 @@ def _bullets(items):
 def render_structured(resume):
     e = escape_latex
     body = []
-    if resume['name']:
-        body.append(r'{\color{navy}\fontsize{23}{27}\selectfont\bfseries ' + e(resume['name']) + r'}\\[3pt]')
-    if resume['headline']:
-        body.append(r'{\color{teal}\fontsize{11.4}{14}\selectfont\bfseries ' + e(resume['headline']) + r'}\\[5pt]')
-    for i, contact in enumerate(resume['contact_lines']):
-        last = i == len(resume['contact_lines']) - 1
+    name = (resume.get('name') or '').strip()
+    headline = (resume.get('headline') or '').strip()
+    contacts = [line for line in (resume.get('contact_lines') or []) if line and line.strip()]
+    if name:
+        body.append(r'{\color{navy}\fontsize{23}{27}\selectfont\bfseries ' + e(name) + r'}\\[3pt]')
+    if headline:
+        body.append(r'{\color{teal}\fontsize{11.4}{14}\selectfont\bfseries ' + e(headline) + r'}\\[5pt]')
+    for i, contact in enumerate(contacts):
+        last = i == len(contacts) - 1
         lowered = contact.casefold()
         line = (r'{\small\color{teal}\textbf{' + format_text(contact) + r'}}'
                 if any(key in lowered for key in ('work rights', 'visa', '工作签证', '工作权', 'right to work'))
                 else r'{\color{muted}\small ' + format_text(contact) + r'}')
         body.append(line if last else line + r'\\[3pt]')
     body.append(r'\vspace{4pt}\par{\color{line}\rule{\linewidth}{0.6pt}}')
-    for section in resume['sections']:
-        body.append('')
-        body.append(r'\section{' + e(section['heading']) + '}')
-        body.extend(_paragraph(text) for text in section['paragraphs'])
-        for entry in section['entries']:
-            if entry['subtitle'] or entry['location']:
-                body.append(r'\role{' + e(entry['title']) + '}{' + e(entry['subtitle']) + '}{' + e(entry['dates']) + '}{' + e(entry['location']) + '}')
-            elif entry['title']:
-                body.append(r'\project{' + e(entry['title']) + '}{' + e(entry['dates']) + '}')
-            body.extend(_paragraph(text) for text in entry['paragraphs'])
-            body.extend(_bullets(entry['bullets']))
-            if entry['technologies']:
-                body.append(r'\tech{' + format_text(entry['technologies']) + '}')
+    for section in (resume.get('sections') or []):
+        heading = (section.get('heading') or '').strip()
+        if heading:
+            body.append('')
+            body.append(r'\section{' + e(heading) + '}')
+        for text in (section.get('paragraphs') or []):
+            if text and str(text).strip():
+                body.extend(_paragraphs_for_section(heading, str(text)))
+        for entry in (section.get('entries') or []):
+            title = (entry.get('title') or '').strip()
+            subtitle = (entry.get('subtitle') or '').strip()
+            dates = (entry.get('dates') or '').strip()
+            location = (entry.get('location') or '').strip()
+            if subtitle or location:
+                body.append(r'\role{' + e(title) + '}{' + e(subtitle) + '}{' + e(dates) + '}{' + e(location) + '}')
+            elif title:
+                body.append(r'\project{' + e(title) + '}{' + e(dates) + '}')
+            for text in (entry.get('paragraphs') or []):
+                if text and str(text).strip():
+                    body.append(_paragraph(str(text)))
+            body.extend(_bullets([b for b in (entry.get('bullets') or []) if b and str(b).strip()]))
+            tech = (entry.get('technologies') or '').strip()
+            if tech:
+                body.append(r'\tech{' + format_text(tech) + '}')
     return body
 
 
